@@ -146,6 +146,7 @@
             text-shadow: 4px 4px 0 #000, -3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000;
             animation: comicPop 1.15s forwards ease-out;
         }
+        body.hd-on #vhs-scanlines { display: none; }
         #vhs-scanlines {
             position: fixed;
             inset: 0;
@@ -4993,6 +4994,10 @@
         }
         bootBackgroundScene();
     </script>
+    <script src="assets/doors/hd.js"></script>
+    <script src="assets/doors/rooms.js"></script>
+    <script src="assets/doors/people.js"></script>
+    <script src="assets/doors/places.js"></script>
     <script id="postfx">
 // ================================================================
 // POST-PROCESSING: bloom, filmic tone curve, colour grading, vignette,
@@ -5137,6 +5142,7 @@
     }
     // returns true if it drew the frame (scene + first-person hands + effects)
     PF.render = function (scn, cam) {
+        if (window.DHD && window.DHD.on && window.DHD.draw(scn, cam)) return true;
         if (PF.failed) return false;
         const q = quality();
         if (q === 'low') return false;
@@ -5285,6 +5291,8 @@ try {
             g.textAlign = 'center';
             g.textBaseline = 'middle';
             const lines = String(text).split('\n');
+            const mw = Math.max.apply(null, lines.map((ln) => g.measureText(ln).width));
+            if (mw > w * 0.94) g.font = g.font.replace(/(\d+(?:\.\d+)?)px/, (a, n) => Math.floor(n * w * 0.94 / mw) + 'px');
             const lh = h / (lines.length + 0.4);
             lines.forEach((ln, i) => g.fillText(ln, w / 2, lh * (i + 0.9)));
         }
@@ -7891,6 +7899,7 @@ try {
         c.trailZ = c.z;
         const m = new THREE.Mesh(new THREE.CircleGeometry(rnd(0.4, 0.8), 10), basic(0x050505, { transparent: true, opacity: 0.85 }));
         m.rotation.x = -Math.PI / 2; m.position.set(c.x + rnd(-0.4, 0.4), 0.025, c.z);
+        if (HD.on) { m.scale.setScalar(m.geometry.parameters.radius); m.geometry = HD.blob(Math.floor(Math.random() * 4)); m.material = HD.tarMat().clone(); m.material.transparent = true; }
         S.root.add(m);
         let t = 0;
         S.anims.push((dt) => {
@@ -7973,25 +7982,26 @@ try {
                 if (best) { tx = best.x; tz = best.me ? cz : best.z; }
             }
             const tg = c.z - tz;
-            const dk = S.diff === 'CHILL' ? 0.86 : S.diff === 'DETENTION' ? 1.06 : 1;
-            let spd = ((c.idx === 1 ? 6.0 : 6.3) + Math.min(0.5, c.run * 0.02)) * dk;
-            if (tg > 22) spd *= 1.5; else if (tg > 12) spd *= 1.18;
-            else if (tg < 3.5) spd *= 0.94;
+            const dk = S.diff === 'CHILL' ? 0.86 : S.diff === 'DETENTION' ? 1.08 : 1;
+            let spd = ((c.idx === 1 ? 4.9 : 5.2) + Math.min(0.3, c.run * 0.01)) * dk;
+            if (tg > 28) spd *= 1.35; else if (tg > 17) spd *= 1.12;
+            else if (tg < 3) spd *= 0.78; else if (tg < 6) spd *= 0.88;
+            if (c.run < 2) spd *= 0.55;
             c.lungeCd -= dt;
             if (c.recover > 0) { c.recover -= dt; spd *= 0.6; }
             if (c.lungeGo > 0) {
                 c.lungeGo -= dt;
-                spd = 13.5;
+                spd = 10.5;
                 if (c.lungeGo <= 0) {
-                    c.recover = 0.55; c.lungeCd = rnd(3.2, 5) / dk;
+                    c.recover = 1.3; c.lungeCd = rnd(6, 9) / dk;
                     if (!c.lungeHit) { c.dodges++; sound.drStomp(0.5); S.shake = Math.max(S.shake, 0.4); if (c.dodges === 3) achieve('dodge3', 'Matador'); }
                 }
             } else if (c.lunge > 0) {
                 c.lunge -= dt;
                 c.lx = tx;
-                if (c.lunge <= 0) { c.lungeGo = 0.45; c.lungeHit = false; c.lx = tx; sound.drScream(0.15); if (window.__gpRumble) window.__gpRumble(0.9, 350); }
-            } else if (c.lungeCd <= 0 && tg < 7 && tg > 1.8 && c.recover <= 0) {
-                c.lunge = S.diff === 'CHILL' ? 0.6 : 0.42;
+                if (c.lunge <= 0) { c.lungeGo = 0.4; c.lungeHit = false; c.lx = tx; sound.drScream(0.15); if (window.__gpRumble) window.__gpRumble(0.9, 350); }
+            } else if (c.lungeCd <= 0 && c.run > 6 && tg < 6 && tg > 1.8 && c.recover <= 0) {
+                c.lunge = S.diff === 'CHILL' ? 1.05 : S.diff === 'DETENTION' ? 0.6 : 0.8;
                 sound.drRoar(); S.flicker = Math.max(S.flicker, 0.35);
                 if (!S.lungeTold) { S.lungeTold = true; sub('ALEX IS ABOUT TO LUNGE! Dodge LEFT or RIGHT!', 2.4); }
                 if (window.__gpRumble) window.__gpRumble(0.4, 300);
@@ -8023,18 +8033,18 @@ try {
         if (c.debrisT <= 0) { c.debrisT = rnd(0.55, 1.2); chaseDebris(P.x + rnd(-3, 3), cz + rnd(3, 8)); }
         c.crashT -= dt;
         if (c.crashT <= 0 && !follow) {
-            c.crashT = rnd(2.4, 4.2) / (S.diff === 'CHILL' ? 0.7 : 1);
+            c.crashT = rnd(5, 8) / (S.diff === 'CHILL' ? 0.7 : 1);
             const rr = S.rooms[S.cur];
-            if (rr && rr.isChase) chaseCrash(clamp(P.x + P.vx * 0.5 + rnd(-1.2, 1.2), -rr.W / 2 + 1, rr.W / 2 - 1), cz + P.vz * 0.6 - rnd(3.5, 6.5));
+            if (rr && rr.isChase) chaseCrash(clamp(P.x + P.vx * 0.5 + rnd(-2.2, 2.2), -rr.W / 2 + 1, rr.W / 2 - 1), cz + P.vz * 0.6 - rnd(3.5, 6.5));
         }
         S.shake = Math.max(S.shake, gap < 12 ? 0.18 : 0.05);
         updDanger(gap, c.lunge > 0 || c.lungeGo > 0);
-        if (c.hitCd <= 0 && c.stun <= 0 && gap < 1.5 && gap > -2.5 && Math.abs(c.x - P.x) < (c.lungeGo > 0 ? 1.15 : 1.9) && !S.dead) {
-            c.hitCd = 2; c.grabs++; c.lungeHit = true;
-            hurt(100, 'alex');
+        if (c.hitCd <= 0 && c.stun <= 0 && gap < 1.2 && gap > -2.5 && Math.abs(c.x - P.x) < (c.lungeGo > 0 ? 1.0 : 1.35) && !S.dead) {
+            c.hitCd = 4; c.grabs++; c.lungeHit = true;
+            hurt(34, 'alex');
             if (!S.dead) {
-                if (follow) mpEmit('alexHit', {}); else { c.z += 14; c.stun = 1.2; }
-                P.slow = 1.2; sub('ALEX GRABBED YOU! …and dropped you? RUN!', 2.5); S.stats.closeCalls++;
+                if (follow) mpEmit('alexHit', {}); else { c.z += 13; c.stun = 2.2; c.recover = 1; }
+                P.slow = 0.35; sub('ALEX GRABBED YOU! You twisted free… RUN!', 2.5); S.stats.closeCalls++;
             }
         }
         [S.cur, S.cur + 1].forEach((n) => { const r = S.rooms[n]; if (r && r.chaseObs) updObstacles(r, dt); });
@@ -8061,10 +8071,11 @@ try {
         S.root.add(ring);
         const m = new THREE.Mesh(geo(1.0, 0.5, 1.0), mat(pick([0x4a2c15, 0x5c5048, 0x3e352f])));
         m.position.set(x, WALL_H + 0.4, z); m.visible = false;
+        if (window.DHD && window.DHD.on) window.DHD.chunk(m);
         S.root.add(m);
         sound.drBuzz();
         let t = 0, vy = 0, landed = false;
-        const warn = S.diff === 'CHILL' ? 1.0 : 0.75;
+        const warn = S.diff === 'CHILL' ? 1.5 : 1.2;
         S.anims.push((dt) => {
             t += dt;
             if (t < warn) { ring.material.opacity = 0.35 + 0.35 * Math.sin(t * 32); ring.scale.setScalar(1.2 - t / warn * 0.2); return false; }
@@ -8073,7 +8084,7 @@ try {
                 if (m.position.y <= 0.25) {
                     m.position.y = 0.25; landed = true; ring.material.opacity = 0;
                     sound.drStomp(0.5); S.shake = Math.max(S.shake, 0.45);
-                    if (Math.hypot(S.P.x - x, camera.position.z - z) < 1.15 && !S.P.hidden) { hurt(20, 'chandelier'); S.P.slow = 0.6; sub(pick(['The ceiling fell on you! Watch for the red rings!', 'OUCH! Red ring = something is falling!']), 2); }
+                    if (Math.hypot(S.P.x - x, camera.position.z - z) < 1.0 && !S.P.hidden) { hurt(9, 'chandelier'); S.P.slow = 0.3; sub(pick(['The ceiling fell on you! Watch for the red rings!', 'OUCH! Red ring = something is falling!']), 2); }
                 }
             }
             if (t > 7) { S.root.remove(ring); S.root.remove(m); ring.geometry.dispose(); ring.material.dispose(); return true; }
@@ -8084,7 +8095,7 @@ try {
         const P = S.P, cz = camera.position.z, cx = P.x;
         room.chaseObs.chand.forEach((c) => {
             c.g.position.set(c.x, c.y, c.z);
-            if (c.state === 0 && ((cz > c.z && cz - c.z < 12) || (mpOn() && mpPlayers().some((p) => !p.dead && p.z > c.z && p.z - c.z < 12)))) { c.state = 1; c.t = S.diff === 'CHILL' ? 1.3 : 1.0; sound.drBuzz(); if (!c.own) { c.ring.material = c.ring.material.clone(); c.own = true; } }
+            if (c.state === 0 && ((cz > c.z && cz - c.z < 12) || (mpOn() && mpPlayers().some((p) => !p.dead && p.z > c.z && p.z - c.z < 12)))) { c.state = 1; c.t = S.diff === 'CHILL' ? 2.0 : 1.6; sound.drBuzz(); if (!c.own) { c.ring.material = c.ring.material.clone(); c.own = true; } }
             else if (c.state === 1) {
                 c.t -= dt;
                 c.ring.material.opacity = 0.35 + 0.35 * Math.sin(S.time * 30);
@@ -8095,8 +8106,9 @@ try {
                 if (c.y <= 0.45) {
                     c.y = 0.45; c.state = 3;
                     sound.drStomp(0.6); S.shake = Math.max(S.shake, 0.6);
+                    if (window.DHD && window.DHD.sfx) window.DHD.sfx('glass', { v: 1 });
                     c.ring.material.opacity = 0;
-                    if (Math.hypot(cx - c.x, cz - c.z) < 1.5) hurt(30, 'chandelier');
+                    if (Math.hypot(cx - c.x, cz - c.z) < 1.3) hurt(14, 'chandelier');
                     room.col.push({ x0: c.x - 0.8, x1: c.x + 0.8, z0: c.z - 0.8, z1: c.z + 0.8 });
                 }
             }
@@ -8112,7 +8124,7 @@ try {
             h.m.position.x = h.side * (room.W / 2 - 0.1 - 0.35 * sx / 2);
             if (len < 0.1) h.hit = false;
             if (len > 0.7 && !h.hit && Math.abs(cz - h.z) < 1.3 && (room.W / 2 - h.side * cx) < 0.35 * sx + 0.7) {
-                h.hit = true; hurt(12, 'alex'); S.P.slow = 0.9; sound.drStomp(0.3);
+                h.hit = true; hurt(6, 'alex'); S.P.slow = 0.35; sound.drStomp(0.3);
                 sub('A slime hand grabbed you! Stay away from the walls!', 2);
             }
         });
@@ -8122,7 +8134,7 @@ try {
                 f.cones.forEach((cn, i) => { cn.scale.y = 0.7 + Math.abs(Math.sin(S.time * (9 + i * 3) + f.x)) * 0.6; });
                 if (room.fireCd <= 0 && Math.abs(cx - f.x) < f.w / 2 + 0.15 && Math.abs(cz - f.z) < f.d / 2 + 0.15) {
                     room.fireCd = 0.8;
-                    hurt(22, 'fire'); S.P.slow = 0.8;
+                    hurt(9, 'fire'); S.P.slow = 0.3;
                     sub(pick(['OW! Grease fire! Weave through the gaps!', 'HOT HOT HOT! Follow the blue orbs!']), 2);
                 }
             });
@@ -8136,14 +8148,14 @@ try {
             g.hand.position.y = -0.7 + up * 1.2 + Math.sin(g.t * 6) * 0.05;
             g.hand.rotation.z = Math.sin(g.t * 4) * 0.3;
             g.hcd = Math.max(0, (g.hcd || 0) - dt);
-            if (up > 0.8 && d < 0.9 && g.hcd <= 0) { g.hcd = 1.5; hurt(8, 'alex'); S.P.slow = 1.0; sub('A slime hand grabbed your ankle!', 1.8); }
+            if (up > 0.8 && d < 0.9 && g.hcd <= 0) { g.hcd = 1.5; hurt(4, 'alex'); S.P.slow = 0.4; sub('A slime hand grabbed your ankle!', 1.8); }
         });
         room.chaseObs.fakes.forEach((f) => {
             f.t += dt;
             f.eyes.forEach((e) => { e.visible = Math.sin(S.time * 2.3 + f.x) > -0.7; });
             if (f.hit) { f.hand.scale.z = Math.min(1, f.hand.scale.z + dt * 9); f.hand.position.z = f.z + 0.2 + f.hand.scale.z * 0.7; return; }
             if (Math.abs(cx - f.x) < f.w / 2 && cz > f.z && cz - f.z < 0.62) {
-                f.hit = true; hurt(14, 'alex'); S.P.slow = 0.8; sound.drSlam(); S.shake = Math.max(S.shake, 0.5);
+                f.hit = true; hurt(7, 'alex'); S.P.slow = 0.35; sound.drSlam(); S.shake = Math.max(S.shake, 0.5);
                 f.dm.material = f.dm.material.clone(); f.dm.material.color.setHex(0x0a0606);
                 sub(pick(['FAKE DOOR! Only the OPEN doorway is real!', 'That door was Alex! Look for the open one!']), 2.2);
             }
@@ -11003,7 +11015,7 @@ try {
         } catch (e) { /* offline is fine */ }
         const st = document.createElement('style');
         st.textContent = `
-        body.doors-on canvas{filter:contrast(1.08) saturate(.88) brightness(1.02)}
+        body.doors-on:not(.hd-on) canvas{filter:contrast(1.08) saturate(.88) brightness(1.02)}
         #dr-root{font-family:'Nunito',system-ui,sans-serif;color:#f3ead7}
         #dr-room{top:18px;left:22px}
         #dr-room .n{font-family:'Cinzel',Georgia,serif;font-size:30px;font-weight:800;letter-spacing:5px;color:#f5e6c4;text-shadow:0 2px 14px rgba(0,0,0,.9)}
@@ -12774,6 +12786,7 @@ try {
         }
         hideMainUI();
         resetState();
+        hdStart();
         scene.background = new THREE.Color(0x050302);
         scene.fog = new THREE.FogExp2(0x0a0604, gfxLevel() === 'low' ? 0.04 : 0.034);
         ambientLight.color.setHex(0xffd9b0);
@@ -12929,7 +12942,7 @@ try {
     }
     window.__drLoad = function (fn) {
         showLoad();
-        requestAnimationFrame(() => setTimeout(() => { try { fn(); } catch (e) { console.error(e); hideLoad(0); } }, 60));
+        requestAnimationFrame(() => setTimeout(() => hdLoad(() => { try { fn(); } catch (e) { console.error(e); hideLoad(0); } }), 60));
     };
 
     // lobby
@@ -13090,6 +13103,7 @@ try {
         disposeAll();
         removeLights();
         removeHands();
+        if (HD.on) { HD.on = false; HD.leave(); }
         cineReset();
         closeBreaker(false);
         if (saved) {
@@ -13411,7 +13425,7 @@ try {
     function remoteAlex(type, d) {
         const c = S.chase;
         if (!c || c.phase !== 'run') return;
-        if (type === 'alexHit') { c.z += 14; c.stun = 1.2; }
+        if (type === 'alexHit') { c.z += 13; c.stun = 2.2; c.recover = 1; }
         else if (type === 'alexStun') { c.stun = d.s || 6.5; c.z += 10; }
     }
     function remoteLib(n, slot) {
@@ -13477,6 +13491,91 @@ try {
         lockPointer();
         mpEmit('respawn', { n: n });
         return true;
+    }
+
+    // realistic look
+    const HD = window.DHD || { on: false };
+    let lastFit = null;
+    (function () {
+        if (!window.DHD) return;
+        const fit0 = fit; fit = function () { return (lastFit = fit0.apply(null, arguments)); };
+        const box0 = box;
+        box = function (room, w, h, d, x, y, z, color, o) {
+            if (!HD.on) return box0.apply(null, arguments);
+            o = o || {};
+            const m = new THREE.Mesh(HD.none(), null);
+            HD.box(m, w, h, d, color, o.emissive); m.userData.sz = [w, h, d];
+            m.position.set(x, y + h / 2, z); room.group.add(m);
+            if (o.collide) room.col.push({ x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2, m: m });
+            return m;
+        };
+        const tm0 = tmat, mt0 = mat, mf0 = matFor, lb0 = labelPlane, ck0 = addContactShadows, rl0 = addRealism, br0 = batchRoom, rf0 = updReflect, sl0 = setupLights, ul0 = updateLights;
+        tmat = function (tex, key, rx, ry, color, em) { return HD.on ? HD.tmat(tex, key, rx, ry, color, em) : tm0.apply(null, arguments); };
+        mat = function (c, e) { return HD.on ? HD.mat(c, e) : mt0(c, e); };
+        matFor = function (c, w, h, d, e) { return HD.on ? HD.mat(c, e) : mf0.apply(null, arguments); };
+        labelPlane = function (t, pw, ph, f, c, bg) {
+            const m = lb0.apply(null, arguments);
+            if (HD.on) {
+                const map = m.material.map; map.anisotropy = 8;
+                m.material = bg ? new THREE.MeshStandardMaterial({ map: map, roughness: 0.55, metalness: 0.05 }) : new THREE.MeshBasicMaterial({ map: map, transparent: true, depthWrite: false, color: 0xb0b0b0 });
+            }
+            return m;
+        };
+        addContactShadows = function (r) { if (!HD.on) ck0(r); };
+        addRealism = function (r) {
+            rl0(r);
+            if (HD.on && addRealism.ao) r.group.children.slice().forEach((m) => { if (m.material === addRealism.ao) { r.group.remove(m); m.geometry.dispose(); } });
+        };
+        batchRoom = function (r) { const v = br0(r); if (HD.on) HD.finish(r); return v; };
+        updReflect = function () { if (!HD.on) rf0(); };
+        setupLights = function () { sl0(); if (HD.on) HD.lightSetup(lightPool); };
+        updateLights = function () { if (HD.on && lightPool.length) HD.lights(lightPool, S.time); else ul0(); };
+        const W = (type, fn) => function (room) {
+            if (!HD.on) return fn.apply(null, arguments);
+            const n = room.group.children.length; lastFit = null;
+            const out = fn.apply(null, arguments), r = lastFit;
+            if (r) r.face = r.x < 0 ? 1 : -1;
+            HD.fix(type, room, room.group.children.slice(n), r || {}, Array.prototype.slice.call(arguments, 1));
+            return out;
+        };
+        addWardrobe = W('wardrobe', addWardrobe); addLocker = W('locker', addLocker); addBed = W('bed', addBed); addDresser = W('dresser', addDresser);
+        addTable = W('table', addTable); addBookshelf = W('bookshelf', addBookshelf); addCouch = W('couch', addCouch); addPlant = W('plant', addPlant);
+        addCrates = W('crates', addCrates); addChest = W('chest', addChest); addGold = W('gold', addGold); addKey = W('key', addKey);
+        addRug = W('rug', addRug); addPainting = W('painting', addPainting); addWindowDeco = W('window', addWindowDeco); addClock = W('clock', addClock);
+        addChairs = W('chairs', addChairs); addEndTable = W('endtable', addEndTable); addCounter = W('counter', addCounter); addTallHide = W('tallhide', addTallHide);
+        addLamp = W('lamp', addLamp); addSconce = W('sconce', addSconce); buildDoor = W('door', buildDoor); buildShell = W('shell', buildShell);
+        const P = (fn, k) => function () { const g = fn.apply(null, arguments); if (HD.on) { try { HD.dress[k](g, arguments[0]); HD.queue(g); } catch (e) { console.warn('HD ' + k, e); } } return g; };
+        makeAlex = P(makeAlex, 'alex'); makeMrsC = P(makeMrsC, 'mrsc'); makeMrsG = P(makeMrsG, 'mrsg'); makeJanitor = P(makeJanitor, 'jan');
+        makeRush = P(makeRush, 'rush'); makeScreech = P(makeScreech, 'screech'); makeHalt = P(makeHalt, 'halt');
+        const Q = (k, fn) => function (room) { if (!HD.on) return fn.apply(null, arguments); const n = room.group.children.length, out = fn.apply(null, arguments); HD.place(k, room, room.group.children.slice(n)); return out; };
+        Object.keys(THEME_BUILD).forEach((k) => { THEME_BUILD[k] = Q(k, THEME_BUILD[k]); });
+        const cy0 = cyl; cyl = function (room, a, b, h) { const m = cy0.apply(null, arguments); if (HD.on) m.geometry = new THREE.CylinderGeometry(a, b, h, 32); return m; };
+        addPillars = Q('pillars', addPillars); buildHallway = Q('hallway', buildHallway); buildLobby = Q('lobby', buildLobby); buildJeff = Q('jeff', buildJeff);
+        buildChaseStart = Q('cstart', buildChaseStart); buildChase = Q('chase', buildChase); buildLibrary = Q('library', buildLibrary); buildCafeteria = Q('cafe', buildCafeteria);
+        const ey0 = startEyesInner; startEyesInner = function (r) { ey0(r); const e = S.ents[S.ents.length - 1]; if (HD.on && e && e.type === 'eyes') HD.eyeSwarm(e.mesh); };
+        const fe0 = finalizeEyes; finalizeEyes = function (r) { if (HD.on && r.eyePts && r.eyePts.length) { HD.wallEyes(r, r.eyePts); return; } fe0(r); };
+        const jf0 = buildJeff; buildJeff = function (r) { jf0(r); if (HD.on) HD.toy(r.jeff); };
+        const lo0 = buildLobby; buildLobby = function (r) { lo0(r); if (HD.on) HD.toy(r.hub.bob.g); };
+        const sc0 = scare; scare = function (e, t) { if (HD.on && HD.jump(e === '🕷️' ? 'timothy' : /👁/.test(e) ? 'eyes' : 'rush', t)) return; sc0(e, t); };
+        const ds0 = deathScare; deathScare = function (by) { if (!HD.on || !HD.jump(by, 0.95)) { ds0(by); return; } try { sound.drScream(0.25); } catch (e) { /* ignore */ } };
+        const bh0 = buildHands; buildHands = function () { bh0(); if (HD.on) HD.hands(H, itemLabelTex); };
+        const uh0 = updHands; updHands = function (dt) { uh0(dt); if (HD.on && H.g && H.g.visible && H.lp) HD.handsTick(H, equipped(), lightPool, camera, scene, S); if (HD.held) HD.held(equipped(), !!S.flashOn); };
+    })();
+    function hdStart() {
+        const lv = gfxLevel(), want = !!(window.DHD && HD.ready && lv !== 'low' && !window.__gfxLost);
+        if (HD.on === want) return;
+        HD.on = want; if (!want) return;
+        HD.lv = lv === 'high' ? 2 : 1;
+        const pb = window.__drBuilt;
+        if (pb && !pb.hd) { window.__drBuilt = function (r) { const n = r.group.children.length; pb(r); if (HD.on) HD.plus(r, r.group.children.slice(n)); }; window.__drBuilt.hd = true;
+            const ps = window.__plusSpawn || {}; Object.keys(ps).forEach((k) => { const f = ps[k]; ps[k] = function (r) { const n = r.group.children.length, q = f.apply(ps, arguments); if (HD.on) HD.plus(r, r.group.children.slice(n)); return q; }; }); }
+        HD.enter({ renderer: renderer, scene: scene, camera: camera, S: S, ambient: ambientLight, equipped: equipped, lookDir: lookDir, pool: () => lightPool, spot: () => spot, lighter: () => lighter, fx: () => fxLight });
+    }
+    function hdLoad(cb) {
+        if (!window.DHD || HD.ready || HD.failed) { cb(); return; }
+        if (gfxLevel() === 'low') { if (!HD.sndOnly) { HD.sndOnly = true; HD.more('s0').catch(() => 0); } cb(); return; }
+        HD.lv = gfxLevel() === 'high' ? 2 : 1;
+        HD.load((k) => loadStep(6 + k * 40, 'Furnishing the hotel… ' + Math.round(k * 100) + '%')).then(cb, cb);
     }
 
     window.__doorsApi = {
@@ -13724,6 +13823,7 @@ try {
     }
 
     window.startDoors = startDoors;
+    window.__hdPre = function () { hdLoad(() => {}); };
     window.exitDoors = exitDoors;
     window.doorsActive = false;
     window.doorsTick = function (dt) {
@@ -14038,6 +14138,7 @@ try {
     }, 400);
 })();
     </script>
+    <script src="assets/doors/sounds.js"></script>
     <script id="prefabs">
 (function () {
     'use strict';
@@ -15164,7 +15265,7 @@ try {
             t.dead = true;
             panel.material = new THREE.MeshLambertMaterial({ color: 0x1a0000, emissive: 0x550000 });
             sfx('drScream', 0.2); sfx('drRoar');
-            const sc = $('dr-scare'); if (sc) { sc.textContent = '🚪😬'; sc.style.display = 'flex'; setTimeout(() => { sc.style.display = 'none'; }, 650); }
+            const sc = $('dr-scare'); if (!(window.DHD && window.DHD.on && window.DHD.jump('janitor', 0.65)) && sc) { sc.textContent = '🚪😬'; sc.style.display = 'flex'; setTimeout(() => { sc.style.display = 'none'; }, 650); }
             A().sub('IT WAS DUPE! That door was a mouth! (Always check the number.)', 3.4);
             A().hurt(modOn('glassjaw') ? 22 : 40, 'dupe');
             A().achieve('dupe', 'Wrong Number');
@@ -15235,7 +15336,7 @@ try {
         stats.runs++; LS.set('doors_stats', stats);
         $('pl-mods').textContent = MODS.filter((m) => curMods()[m.id]).map((m) => m.icon).join(' ');
         $('pl-giggle').style.display = 'none';
-        try { makeDust(S); } catch (e) { dust = null; }
+        try { if (!(window.DHD && window.DHD.on)) makeDust(S); } catch (e) { dust = null; }
         S.hotDirty = true;
     };
 
@@ -16122,6 +16223,7 @@ window.__doorsCfgLoaded = true;   // (leave this line alone: it tells the game t
     // ---------------- open / close the lobby screen ----------------
     window.__mpOpenLobby = function () {
         const api = A(); if (!api) return;
+        if (window.__hdPre) window.__hdPre();
         $('dr-intro').style.display = 'none';
         M.lobbyView = true;
         try { document.exitPointerLock(); } catch (e) { /* ignore */ }
@@ -16728,6 +16830,7 @@ window.__doorsCfgLoaded = true;   // (leave this line alone: it tells the game t
             mesh(hip, gBox(U, 2 * U, U), legs, 0, -U, 0);                                      // whole leg is one block
             const kn = joint(hip, 0, -U, 0); R['kn' + sd] = kn;
         });
+        if (window.DHD && window.DHD.on) window.DHD.toy(body);
         // ground shadow
         const sh = new THREE.Mesh(new THREE.CircleGeometry(0.36, 18), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false }));
         sh.rotation.x = -Math.PI / 2; sh.position.y = 0.015; root.add(sh);
@@ -16832,7 +16935,7 @@ window.__doorsCfgLoaded = true;   // (leave this line alone: it tells the game t
         return self;
     }
     function avatarFor(r, info) {
-        const key = [info.name, info.color, info.hat, info.skin].join('|');
+        const key = [info.name, info.color, info.hat, info.skin, !!(window.DHD && window.DHD.on)].join('|');
         if (r.av && r.avKey === key) return r.av;
         if (r.av) r.av.dispose();
         r.av = makeAvatar(info); r.avKey = key;
