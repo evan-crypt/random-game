@@ -1,0 +1,83 @@
+name: Build Gilla
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: ShopBrew branch to build
+        default: main
+  push:
+    paths: ['.github/workflows/gilla.yml']
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: gilla-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      HAS_LICENSE: ${{ secrets.UNITY_LICENSE != '' && secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
+    steps:
+      - name: Say what's missing
+        if: env.HAS_LICENSE != 'true'
+        run: echo "::warning::Nothing was built. Add the UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD repository secrets, then run this again."
+
+      - name: Free disk space
+        if: env.HAS_LICENSE == 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+          sudo docker image prune --all --force
+          df -h /
+
+      - uses: actions/checkout@v4
+        if: env.HAS_LICENSE == 'true'
+        with:
+          path: site
+
+      - uses: actions/checkout@v4
+        if: env.HAS_LICENSE == 'true'
+        with:
+          repository: evan-crypt/ShopBrew
+          ref: ${{ inputs.ref || github.ref_name }}
+          path: game
+          persist-credentials: false
+
+      - name: Build
+        if: env.HAS_LICENSE == 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: game
+          targetPlatform: WebGL
+          buildMethod: GillaBuild.Web
+          versioning: None
+          allowDirtyBuild: true
+
+      - name: Put it on the site
+        if: env.HAS_LICENSE == 'true'
+        run: |
+          sudo chown -R "$USER" game/Build
+          test -f game/Build/gilla/Build/parts.json
+          rm -rf site/gilla
+          cp -r game/Build/gilla site/gilla
+          cp game/CREDITS.md site/gilla/CREDITS.md
+          du -sh site/gilla
+          cd site
+          git config user.name "3devann-lab"
+          git config user.email "3devann-lab@users.noreply.github.com"
+          git add gilla
+          git commit -m "Update the Gilla web build"
+          git push
+
+      - name: Refresh the site
+        if: env.HAS_LICENSE == 'true' && github.ref_name == github.event.repository.default_branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds"
